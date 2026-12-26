@@ -1,11 +1,14 @@
 # All Social Down Web App
 
-Paste a **public** social video link → platform auto-detected instantly →
-thumbnail/title/duration + **every quality** → MP4 with sound merged
-(H.264 + AAC preferred, best labelled) or MP3 (192 kbps).
+Paste a **public** social photo/video/music link → platform + content type
+(Facebook/Instagram Reel, Story, Photo…) auto-detected instantly on paste →
+thumbnail/title/duration + **every quality** + image options → MP4 with sound
+merged (H.264 + AAC preferred, best labelled), MP3 (192 kbps), or image
+download (original image vs thumbnail labelled honestly, 25 MB cap).
 
 Only public, own, or permissioned content. No login/cookies are ever used,
-so private, paywalled, age-gated or DRM content cannot be fetched.
+so private, login-required (including most stories), paywalled, age-gated or
+DRM content cannot be fetched — the site says so plainly.
 17 platforms supported, 7 honestly listed as unsupported
 (Threads, WhatsApp, Moj, ShareChat, Josh, Roposo, Telegram) — see `/supported`.
 
@@ -48,7 +51,12 @@ the caps above. YouTube/Instagram may bot-check datacenter IPs; the site
 shows the honest error when that happens.
 
 ## API
-- `POST /api/info` `{"url": "..."}` → title, thumbnail, duration, all formats grouped by quality
+- `POST /api/info` `{"url": "..."}` → title, thumbnail, duration, all formats grouped by quality,
+  `images[]` (original image / thumbnail, dimensions, `image_id`, `download_url`), `cached`, `elapsed_ms`
+- `GET /api/image?url=<page link>&image_id=<id from /api/info>` → image as attachment.
+  SSRF-safe: client never supplies an image URL; server re-derives it from the extractor
+  result for that page, https only, public IPs only (TLS to validated IP), redirects
+  re-validated, image content-type only, 25 MB cap
 - `POST /api/download` `{"url": "...", "mode": "mp4"|"mp3", "format_id": "..."}` → `{"job_id": ...}`
 - `GET /api/jobs/{id}` → `queued|downloading|ready|error`
 - `GET /api/jobs/{id}/file` → the file once; deleted immediately after

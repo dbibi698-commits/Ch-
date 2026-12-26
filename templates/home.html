@@ -27,27 +27,29 @@
 </header>
 <main>
   <section class="hero">
-    <p class="eyebrow">Free · No sign-up · MP4 with sound + MP3</p>
-    <h1>One paste box.<br><span class="grad">Every social video.</span></h1>
-    <p class="sub">Paste a <strong>public</strong> video link from YouTube, Instagram, Facebook,
-      TikTok, X and {{SUPPORTED_COUNT}} supported platforms. We detect the platform instantly,
-      show <strong>every quality</strong>, and merge video + sound into one MP4 — or extract MP3.</p>
+    <p class="eyebrow">Free · No sign-up · MP4 with sound + MP3 + Image</p>
+    <h1>One paste box.<br><span class="grad">Photo, video &amp; music.</span></h1>
+    <p class="sub">Paste a <strong>public</strong> photo, video or music link from YouTube, Instagram, Facebook,
+      TikTok, X and {{SUPPORTED_COUNT}} supported platforms — including Facebook/Instagram Reels and photos.
+      We detect the platform and content type instantly, show <strong>every quality</strong>, and merge
+      video + sound into one MP4, extract MP3, or download the image the extractor exposes.
+      Login-required/private stories cannot be downloaded here.</p>
 
     <div class="paste-box" id="pasteBox">
       <div class="platform-detect" id="platformDetect" aria-live="polite">
         <span class="dot idle"></span><span id="platformName">Waiting for your link…</span>
       </div>
       <textarea id="urlInput" rows="2" spellcheck="false" autocomplete="off"
-        placeholder="Paste your video link here — e.g. https://www.youtube.com/watch?v=…"
-        aria-label="Video link"></textarea>
+        placeholder="Paste your photo / video / music link here — e.g. https://www.instagram.com/reel/…"
+        aria-label="Photo, video or music link"></textarea>
       <div class="paste-actions">
         <button class="btn ghost" id="pasteBtn" type="button">📋 Paste</button>
         <button class="btn ghost" id="clearBtn" type="button">✕ Clear</button>
         <button class="btn primary big" id="fetchBtn" type="button">Fetch qualities →</button>
       </div>
       <p class="notice">Only download content that is <strong>public, your own, or you have permission
-        to save</strong>. Private, login-only, paywalled or DRM content cannot — and will not — be fetched here.
-        We never ask for your password or cookies.</p>
+        to save</strong>. Private, login-only (including most stories), paywalled or DRM content cannot —
+        and will not — be fetched here. We never ask for your password or cookies.</p>
     </div>
 
     <div class="chips" aria-label="Supported platforms">{{PLATFORM_CHIPS}}</div>
@@ -68,9 +70,9 @@
   </aside>
 
   <section class="steps">
-    <article><span>1</span><h3>Paste link</h3><p>Copy the share link of a public post and paste it above. Platform is detected instantly, right in your browser.</p></article>
-    <article><span>2</span><h3>Pick quality</h3><p>Thumbnail, title, duration and every available quality appear — the best compatible MP4 is labelled.</p></article>
-    <article><span>3</span><h3>Download</h3><p>Video and sound are merged into one MP4 (H.264 + AAC preferred), or grab the MP3. Files are deleted from our server right after.</p></article>
+    <article><span>1</span><h3>Paste link</h3><p>Copy the share link of a public photo, video or music post and paste it above. Platform and content type (Reel, Story, Photo…) are detected instantly, right in your browser.</p></article>
+    <article><span>2</span><h3>Pick quality</h3><p>Thumbnail, title, duration, every available quality and the image options appear — the best compatible MP4 is labelled, and thumbnails are never labelled as the original photo.</p></article>
+    <article><span>3</span><h3>Download</h3><p>Video and sound are merged into one MP4 (H.264 + AAC preferred), or grab the MP3 or image. Files are deleted from our server right after.</p></article>
   </section>
 
   <section class="panel">

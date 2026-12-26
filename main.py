@@ -8,6 +8,7 @@ social domains. Subprocesses always run with argument arrays (never shell).
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import ipaddress
 import json
 import os
@@ -16,16 +17,19 @@ import hmac
 import logging
 import secrets
 import shutil
+import socket
+import ssl
 import sys
 import tempfile
 import time
 from collections import defaultdict, deque
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import quote, urljoin, urlparse
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse
+from fastapi.responses import (FileResponse, HTMLResponse, JSONResponse,
+                               PlainTextResponse, Response)
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.background import BackgroundTask
@@ -44,6 +48,8 @@ INFO_TIMEOUT = 75                   # seconds for metadata extraction
 DOWNLOAD_TIMEOUT = 20 * 60          # seconds per download job
 CACHE_TTL = 10 * 60                 # metadata cache, seconds
 JOB_TTL = 15 * 60                   # finished job files deleted after this
+MAX_IMAGE_BYTES = 25 * 1024 * 1024  # image proxy cap: 25 MB
+IMAGE_TIMEOUT = 15                  # seconds per image fetch hop
 
 logging.getLogger("all-social-down").setLevel(logging.WARNING)  # never log URLs/cookies
 STARTED_AT = time.time()
@@ -59,9 +65,9 @@ PLATFORMS = [
     {"name": "YouTube", "domains": ["youtube.com", "youtu.be", "youtube-nocookie.com"],
      "status": "supported", "color": "#ff0033", "note": "Videos, Shorts & public live replays. Datacenter IPs sometimes get a bot-check."},
     {"name": "Instagram", "domains": ["instagram.com"],
-     "status": "supported", "color": "#e1306c", "note": "Public Reels/posts. Instagram often login-walls even public posts."},
+     "status": "supported", "color": "#e1306c", "note": "Public Reels, photos & posts are attempted. Instagram often login-walls even public posts; login-required/private stories cannot be downloaded here."},
     {"name": "Facebook", "domains": ["facebook.com", "fb.watch", "fb.com"],
-     "status": "supported", "color": "#1877f2", "note": "Public videos & Reels. Private/friends-only posts are not accessible."},
+     "status": "supported", "color": "#1877f2", "note": "Public videos, Reels & photos are attempted. Private/friends-only posts and login-required/private stories cannot be downloaded here."},
     {"name": "TikTok", "domains": ["tiktok.com"],
      "status": "supported", "color": "#25f4ee", "note": "Public videos. Availability varies by region."},
     {"name": "X (Twitter)", "domains": ["x.com", "twitter.com"],
@@ -104,6 +110,25 @@ PLATFORMS = [
      "status": "unsupported", "color": "#888888", "note": "No extractor found — not supported yet."},
     {"name": "Telegram", "domains": ["t.me", "telegram.org"],
      "status": "unsupported", "color": "#229ed9", "note": "No reliable extractor; private chats/channels are never accessible."},
+]
+# Honest per-content-type status for the Supported page. "attempted" = we try
+# the public extractor; the platform may still login-wall/block our server.
+# Stories are almost always login-gated, so they usually fail here.
+CONTENT_TYPES = [
+    {"name": "Facebook Reel", "color": "#1877f2", "badge": "Public attempted",
+     "note": "Public Facebook Reels are attempted. Login-required/private Reels cannot be downloaded here."},
+    {"name": "Facebook Story", "color": "#1877f2", "badge": "Login/private: cannot download here",
+     "note": "Public stories are attempted, but stories normally need a Facebook login, so login-required/private stories fail on this public website. We never use anyone's account."},
+    {"name": "Facebook Photo", "color": "#1877f2", "badge": "Public attempted",
+     "note": "Public Facebook photos are attempted; the image options the extractor exposes (original image or thumbnail, labelled honestly) can be downloaded."},
+    {"name": "Instagram Reel", "color": "#e1306c", "badge": "Public attempted",
+     "note": "Public Instagram Reels are attempted. Instagram often login-walls our server; login-required/private Reels cannot be downloaded here."},
+    {"name": "Instagram Story", "color": "#e1306c", "badge": "Login/private: cannot download here",
+     "note": "Public stories are attempted, but stories normally need an Instagram login, so login-required/private stories fail on this public website. We never use anyone's account."},
+    {"name": "Instagram Photo", "color": "#e1306c", "badge": "Public attempted",
+     "note": "Public Instagram photo posts are attempted; the image options the extractor exposes (original image or thumbnail, labelled honestly) can be downloaded."},
+    {"name": "Photo / Video / Music", "color": "#7c4dff", "badge": "Public attempted",
+     "note": "One paste box handles public photo, video and music links: MP4 with sound (all qualities), MP3, and image download where the extractor exposes an image."},
 ]
 SUPPORTED = [p for p in PLATFORMS if p["status"] == "supported"]
 UNSUPPORTED = [p for p in PLATFORMS if p["status"] != "supported"]
@@ -194,6 +219,7 @@ class RateLimiter:
 
 info_limiter = RateLimiter(30, 60)        # 30 info lookups / min / IP
 download_limiter = RateLimiter(10, 600)   # 10 downloads / 10 min / IP
+image_limiter = RateLimiter(60, 600)      # 60 image downloads / 10 min / IP
 info_semaphore = asyncio.Semaphore(3)
 download_semaphore = asyncio.Semaphore(1)  # 1 concurrent download (free tier)
 
@@ -211,26 +237,42 @@ def ytdlp_cmd() -> list[str]:
     return [exe] if exe else [sys.executable, "-m", "yt_dlp"]
 
 
+# Fast, safe options: single item only, short socket timeout and one retry so
+# a blocked platform (e.g. YouTube bot-checking a datacenter IP) fails fast
+# with an honest message instead of hanging. TLS verification stays ON.
 YTDLP_BASE = [
     "--no-playlist", "--no-warnings", "--no-progress",
-    "--socket-timeout", "20", "--retries", "2", "--fragment-retries", "2",
-    "--no-check-certificate",  # NOTE: removed below; kept list explicit
+    "--socket-timeout", "15", "--retries", "1", "--fragment-retries", "1",
+    "--extractor-retries", "1",
 ]
-YTDLP_BASE.remove("--no-check-certificate")  # TLS verification stays ON
 
 
-def friendly_error(stderr: str) -> str:
+def friendly_error(stderr: str, url: str = "") -> str:
     s = (stderr or "").lower()
+    path = urlparse(url).path.lower() if url else ""
+    is_story = "/stories/" in path or path.endswith("/story.php") or "/story/" in path
     if "sign in to confirm" in s or "not a bot" in s:
-        return ("The platform is bot-checking our free server right now. "
-                "Please try again in a few minutes.")
-    if "login required" in s or "log in" in s or "cookies" in s or "authentication" in s:
-        return ("This post needs a login on the platform, so it cannot be "
-                "downloaded here. Only public posts work — we never use anyone's account.")
-    if "private" in s:
-        return "This content is private. Only public or your own/permissioned content can be downloaded."
+        return ("The platform is bot-checking our free server right now "
+                "(this often happens to YouTube on datacenter IPs), so this "
+                "link cannot be fetched here at the moment. Please try again "
+                "in a few minutes.")
+    if ("login required" in s or "log in" in s or "cookies" in s
+            or "authentication" in s or "private" in s
+            or "friends only" in s or "followers only" in s):
+        kind = "story" if is_story else "post"
+        return (f"This {kind} needs a login or is private, so it cannot be "
+                "downloaded here on this public website. Only public "
+                "photo/video/music works — we never use anyone's account "
+                "or cookies.")
+    if is_story and ("unsupported url" in s or "unable to extract" in s
+                     or "no video" in s or "not found" in s or "404" in s):
+        return ("This story could not be fetched without a login. "
+                "Login-required/private stories cannot be downloaded here "
+                "on this public website.")
     if "unsupported url" in s or "no video" in s or "unable to extract" in s:
-        return "No downloadable video was found at that link. Check the link points to a single public video post."
+        return ("No downloadable photo, video or music was found at that "
+                "link. Check the link points to a single public post. "
+                "Login-required/private content cannot be downloaded here.")
     if "drm" in s:
         return "This content is DRM-protected and cannot be downloaded."
     if "429" in s or "too many requests" in s or "rate" in s:
@@ -241,7 +283,9 @@ def friendly_error(stderr: str) -> str:
         return "This video is age-restricted and needs a signed-in account, so it cannot be downloaded here."
     if "certificate" in s or "ssl" in s:
         return "A secure-connection error stopped the fetch. Please try again."
-    return "Could not fetch this link. Make sure it is a single public video post and try again."
+    return ("Could not fetch this link. Make sure it is a single public "
+            "photo/video/music post and try again. Login-required/private "
+            "content cannot be downloaded here.")
 
 
 async def run_ytdlp(args: list[str], timeout: int) -> tuple[int, str, str]:
@@ -278,7 +322,84 @@ def fmt_duration(sec) -> str | None:
     return f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}"
 
 
-def shape_info(data: dict, plat: dict) -> dict:
+IMAGE_EXTS = {"jpg", "jpeg", "png", "webp", "gif", "avif", "bmp"}
+
+
+def _image_ext(url: str, ext: str | None) -> str | None:
+    if ext and ext.lower() in IMAGE_EXTS:
+        return "jpg" if ext.lower() == "jpeg" else ext.lower()
+    suffix = Path(urlparse(url).path).suffix.lstrip(".").lower()
+    if suffix in IMAGE_EXTS:
+        return "jpg" if suffix == "jpeg" else suffix
+    return None
+
+
+def collect_images(data: dict, source_url: str = "") -> list[dict]:
+    """Images yt-dlp exposes, labelled honestly.
+
+    Image *formats* (photo posts) are the original image; entries in
+    ``thumbnails`` / ``thumbnail`` are thumbnails (a video thumbnail is NOT
+    the original photo, and we never label it as one).
+    """
+    found: dict[str, dict] = {}
+
+    def add(url, kind, width=None, height=None, ext=None):
+        if not url or not isinstance(url, str):
+            return
+        if urlparse(url).scheme != "https":  # proxy only ever fetches https
+            return
+        existing = found.get(url)
+        if existing:
+            if kind == "original":
+                existing["kind"] = "original"
+                existing["label"] = "Original image"
+            existing["width"] = existing["width"] or width
+            existing["height"] = existing["height"] or height
+            return
+        found[url] = {
+            "image_id": hashlib.sha256(url.encode()).hexdigest()[:16],
+            "kind": kind,
+            "label": "Original image" if kind == "original" else "Thumbnail",
+            "width": width, "height": height,
+            "dimensions_label": (f"{width}×{height}" if width and height else None),
+            "ext": _image_ext(url, ext),
+            "preview_url": url,
+        }
+
+    def walk(node: dict, depth: int = 0):
+        if not isinstance(node, dict) or depth > 2:
+            return
+        for f in node.get("formats") or []:
+            if (f.get("ext") or "").lower() in IMAGE_EXTS and f.get("url"):
+                add(f["url"], "original", f.get("width"), f.get("height"),
+                    f.get("ext"))
+        for t in node.get("thumbnails") or []:
+            if isinstance(t, dict):
+                add(t.get("url"), "thumbnail", t.get("width"), t.get("height"))
+        add(node.get("thumbnail"), "thumbnail")
+        for entry in (node.get("entries") or [])[:20]:
+            if entry:
+                walk(entry, depth + 1)
+
+    walk(data)
+    images = list(found.values())
+    for img in images:
+        img["dimensions_label"] = (
+            f"{img['width']}×{img['height']}"
+            if img["width"] and img["height"] else None)
+        img["download_url"] = (
+            f"/api/image?url={quote(source_url, safe='')}"
+            f"&image_id={img['image_id']}" if source_url else None)
+    originals = sorted((i for i in images if i["kind"] == "original"),
+                       key=lambda i: (i["width"] or 0) * (i["height"] or 0),
+                       reverse=True)
+    thumbs = sorted((i for i in images if i["kind"] != "original"),
+                    key=lambda i: (i["width"] or 0) * (i["height"] or 0),
+                    reverse=True)[:8]  # largest thumbnail sizes only
+    return (originals + thumbs)[:24]
+
+
+def shape_info(data: dict, plat: dict, source_url: str = "") -> dict:
     formats = []
     for f in data.get("formats") or []:
         vcodec = f.get("vcodec") or "none"
@@ -335,24 +456,27 @@ def shape_info(data: dict, plat: dict) -> dict:
         "duration_label": fmt_duration(duration),
         "webpage_url": data.get("webpage_url"),
         "formats": formats,
+        "images": collect_images(data, source_url),
+        "has_video": any(f["has_video"] for f in formats),
+        "has_audio": any(f["has_audio"] for f in formats),
         "caps": {"max_duration_min": MAX_DURATION_SEC // 60,
                  "max_size_mb": MAX_FILE_BYTES // (1024 * 1024),
-                 "max_height": MAX_HEIGHT},
+                 "max_height": MAX_HEIGHT,
+                 "max_image_mb": MAX_IMAGE_BYTES // (1024 * 1024)},
         "over_duration_cap": bool(duration and duration > MAX_DURATION_SEC),
     }
 
 
-async def fetch_info(url: str, plat: dict) -> dict:
-    now = time.time()
-    cached = _info_cache.get(url)
-    if cached and now - cached[0] < CACHE_TTL:
-        return cached[1]
+_info_inflight: dict[str, asyncio.Task] = {}
+
+
+async def _fetch_info_uncached(url: str, plat: dict) -> dict:
     async with info_semaphore:
         code, out, err = await run_ytdlp(
             [*YTDLP_BASE, "--dump-single-json", "--skip-download", "--", url],
             timeout=INFO_TIMEOUT)
     if code != 0 or not out.strip():
-        raise UrlError(friendly_error(err))
+        raise UrlError(friendly_error(err, url))
     try:
         data = json.loads(out)
     except json.JSONDecodeError:
@@ -360,12 +484,196 @@ async def fetch_info(url: str, plat: dict) -> dict:
     if data.get("_type") == "playlist" and data.get("entries"):
         entries = [e for e in data["entries"] if e]
         if entries:
-            data = entries[0]
-    info = shape_info(data, plat)
+            # First entry drives title/formats; keep all entries so carousel
+            # photo posts still expose every image the extractor returned.
+            merged = dict(entries[0])
+            merged["entries"] = entries
+            data = merged
+    info = shape_info(data, plat, source_url=url)
     if len(_info_cache) > 200:
         _info_cache.clear()
-    _info_cache[url] = (now, info)
+    _info_cache[url] = (time.time(), info)
     return info
+
+
+async def fetch_info(url: str, plat: dict) -> dict:
+    """Metadata with a 10-minute cache; concurrent lookups of the same link
+    share one yt-dlp run instead of queueing duplicates."""
+    cached = _info_cache.get(url)
+    if cached and time.time() - cached[0] < CACHE_TTL:
+        return cached[1]
+    task = _info_inflight.get(url)
+    if task is None:
+        task = asyncio.create_task(_fetch_info_uncached(url, plat))
+        _info_inflight[url] = task
+        task.add_done_callback(lambda _t, u=url: _info_inflight.pop(u, None))
+    return await asyncio.shield(task)
+
+
+# ------------------------------------------------------- image proxy (SSRF-safe)
+# The client never supplies an image URL. It supplies the *page* link plus an
+# image_id from /api/info; the server re-derives the image URL from the
+# extractor result for that page (cached) and only then fetches it, with:
+# https only, no credentials/non-standard ports, every resolved IP must be
+# public, the TLS connection goes to a validated IP (no DNS-rebinding gap),
+# redirects re-validated hop by hop, image content-type only, 25 MB cap.
+IMAGE_CONTENT_TYPES = {
+    "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp",
+    "image/gif": "gif", "image/avif": "avif", "image/bmp": "bmp",
+}
+
+
+def _public_ips(host: str) -> list[str]:
+    try:
+        infos = socket.getaddrinfo(host, 443, proto=socket.IPPROTO_TCP)
+    except (socket.gaierror, UnicodeError):
+        raise UrlError("That image could not be downloaded. Please try again.")
+    ips = []
+    for info in infos:
+        ip = info[4][0]
+        try:
+            addr = ipaddress.ip_address(ip)
+        except ValueError:
+            raise UrlError("That image could not be downloaded. Please try again.")
+        if (not addr.is_global or addr.is_private or addr.is_loopback
+                or addr.is_link_local or addr.is_multicast
+                or addr.is_reserved or addr.is_unspecified):
+            raise UrlError("That image could not be downloaded. Please try again.")
+        if ip not in ips:
+            ips.append(ip)
+    if not ips:
+        raise UrlError("That image could not be downloaded. Please try again.")
+    return ips
+
+
+def _read_exact(f, n: int) -> bytes:
+    chunks, remaining = [], n
+    while remaining > 0:
+        chunk = f.read(min(remaining, 65536))
+        if not chunk:
+            break
+        chunks.append(chunk)
+        remaining -= len(chunk)
+    return b"".join(chunks)
+
+
+def _fetch_image_once(url: str) -> tuple[int, dict, bytes]:
+    parts = urlparse(url)
+    if parts.scheme != "https" or parts.username or parts.password:
+        raise UrlError("That image could not be downloaded. Please try again.")
+    host = (parts.hostname or "").lower()
+    try:
+        port = parts.port
+    except ValueError:
+        port = -1
+    if not host or port not in (None, 443):
+        raise UrlError("That image could not be downloaded. Please try again.")
+    try:
+        literal = ipaddress.ip_address(host)
+    except ValueError:
+        literal = None
+    if literal is not None:
+        if not literal.is_global or literal.is_private:
+            raise UrlError("That image could not be downloaded. Please try again.")
+        ips = [host]
+    else:
+        ips = _public_ips(host)
+    path = parts.path or "/"
+    if parts.query:
+        path += "?" + parts.query
+    last_exc: Exception | None = None
+    for ip in ips:
+        try:
+            raw = socket.create_connection((ip, 443), timeout=IMAGE_TIMEOUT)
+            try:
+                ctx = ssl.create_default_context()
+                with ctx.wrap_socket(raw, server_hostname=host) as tls:
+                    tls.settimeout(IMAGE_TIMEOUT)
+                    request = (
+                        f"GET {path} HTTP/1.1\r\nHost: {host}\r\n"
+                        "User-Agent: Mozilla/5.0 (compatible; AllSocialDown/1.0)\r\n"
+                        "Accept: image/*\r\nAccept-Encoding: identity\r\n"
+                        "Connection: close\r\n\r\n")
+                    tls.sendall(request.encode("ascii", "ignore"))
+                    f = tls.makefile("rb")
+                    status_line = f.readline(8192).decode("iso-8859-1", "replace")
+                    m = re.match(r"HTTP/\d\.\d\s+(\d{3})", status_line)
+                    if not m:
+                        raise UrlError("That image could not be downloaded. Please try again.")
+                    status = int(m.group(1))
+                    headers: dict[str, str] = {}
+                    for _ in range(100):
+                        line = f.readline(8192)
+                        if line in (b"\r\n", b"\n", b""):
+                            break
+                        if b":" in line:
+                            k, v = line.split(b":", 1)
+                            headers[k.strip().lower().decode("iso-8859-1")] = \
+                                v.strip().decode("iso-8859-1")
+                    if status in (301, 302, 303, 307, 308):
+                        return status, headers, b""
+                    if status != 200:
+                        raise UrlError("That image could not be downloaded. Please try again.")
+                    ctype = (headers.get("content-type") or "").split(";")[0].strip().lower()
+                    if ctype not in IMAGE_CONTENT_TYPES:
+                        raise UrlError("That link did not return an image, so nothing was downloaded.")
+                    declared = headers.get("content-length")
+                    if declared and declared.isdigit() and int(declared) > MAX_IMAGE_BYTES:
+                        raise UrlError("That image is larger than our 25 MB limit.")
+                    body = bytearray()
+                    if (headers.get("transfer-encoding") or "").lower() == "chunked":
+                        while True:
+                            size_line = f.readline(8192).strip().split(b";")[0]
+                            try:
+                                size = int(size_line or b"0", 16)
+                            except ValueError:
+                                raise UrlError("That image could not be downloaded. Please try again.")
+                            if size == 0:
+                                break
+                            body += _read_exact(f, size)
+                            f.readline(8192)  # trailing CRLF
+                            if len(body) > MAX_IMAGE_BYTES:
+                                raise UrlError("That image is larger than our 25 MB limit.")
+                    elif declared and declared.isdigit():
+                        body += _read_exact(f, int(declared))
+                    else:
+                        while len(body) <= MAX_IMAGE_BYTES:
+                            chunk = f.read(65536)
+                            if not chunk:
+                                break
+                            body += chunk
+                    if len(body) > MAX_IMAGE_BYTES:
+                        raise UrlError("That image is larger than our 25 MB limit.")
+                    if not body:
+                        raise UrlError("That image could not be downloaded. Please try again.")
+                    headers["content-type"] = ctype
+                    return status, headers, bytes(body)
+            finally:
+                try:
+                    raw.close()
+                except OSError:
+                    pass
+        except UrlError:
+            raise
+        except (OSError, ssl.SSLError) as exc:  # try next validated IP
+            last_exc = exc
+            continue
+    raise UrlError("That image could not be downloaded. Please try again.") from last_exc
+
+
+def fetch_image_bytes(url: str) -> tuple[bytes, str]:
+    """Fetch an extractor-supplied image URL with full SSRF validation."""
+    current = url
+    for _ in range(4):  # initial + up to 3 redirects, each re-validated
+        status, headers, body = _fetch_image_once(current)
+        if status in (301, 302, 303, 307, 308):
+            location = headers.get("location")
+            if not location:
+                break
+            current = urljoin(current, location)
+            continue
+        return body, headers["content-type"]
+    raise UrlError("That image could not be downloaded. Please try again.")
 
 
 # ---------------------------------------------------------------- jobs
@@ -425,7 +733,7 @@ async def run_download(job_id: str, url: str, plat: dict, mode: str,
         async with download_semaphore:  # only 1 at a time on the free server
             code, _out, err = await run_ytdlp(args, timeout=DOWNLOAD_TIMEOUT)
         if code != 0:
-            raise UrlError(friendly_error(err))
+            raise UrlError(friendly_error(err, url))
         files = [p for p in tmpdir.iterdir() if p.is_file() and p.stat().st_size > 0]
         if not files:
             raise UrlError("Download finished but no file was produced. Please try again.")
@@ -495,7 +803,8 @@ async def security_headers(request: Request, call_next):
     resp.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
     resp.headers["Content-Security-Policy"] = (
         "default-src 'self'; img-src 'self' https: data:; "
-        "style-src 'self'; script-src 'self'; connect-src 'self'; "
+        "style-src 'self'; script-src 'self'; "
+        "connect-src 'self' https://all-social-down-4i5w.onrender.com; "
         "frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
     return resp
 
@@ -537,6 +846,19 @@ def platform_cards(plats: list[dict]) -> str:
     return "\n".join(cards)
 
 
+def content_type_cards() -> str:
+    cards = []
+    for c in CONTENT_TYPES:
+        badge_cls = "no" if c["badge"].startswith("Login") else "ok"
+        cards.append(
+            f'<article class="platform-card"><div class="platform-head">'
+            f'<span class="dot" style="background:{c["color"]}"></span>'
+            f'<h3>{c["name"]}</h3>'
+            f'<span class="badge {badge_cls}">{c["badge"]}</span></div>'
+            f'<p>{c["note"]}</p></article>')
+    return "\n".join(cards)
+
+
 @app.get("/", response_class=HTMLResponse)
 async def home():
     chips = "".join(
@@ -544,9 +866,10 @@ async def home():
         for p in SUPPORTED)
     return render_page(
         "home.html",
-        "All Social Down – All Social Media Video Downloader MP4 MP3",
-        "Paste a public YouTube, Instagram, Facebook, TikTok, X or other social video link, "
-        "see every quality, and download MP4 with sound or MP3. Free, no sign-up.",
+        "All Social Down – Photo, Video & Music Downloader MP4 MP3 Image",
+        "Paste a public YouTube, Instagram, Facebook, TikTok, X or other social photo, "
+        "video or music link, see every quality, and download MP4 with sound, MP3 or image. "
+        "Free, no sign-up. Login-required/private stories cannot be downloaded here.",
         "/", {"{{PLATFORM_CHIPS}}": chips})
 
 
@@ -555,11 +878,13 @@ async def supported():
     return render_page(
         "supported.html",
         f"Supported Platforms ({len(SUPPORTED)} of {len(PLATFORMS)} listed) — All Social Down",
-        "Honest platform list: which social sites work for public video downloads here, "
-        "and which (Threads, WhatsApp, Moj, ShareChat, Josh, Roposo, Telegram) do not yet.",
+        "Honest platform list: which social sites work for public photo/video/music downloads "
+        "here (including Facebook/Instagram Reel, Story and Photo status), and which "
+        "(Threads, WhatsApp, Moj, ShareChat, Josh, Roposo, Telegram) do not yet.",
         "/supported",
         {"{{SUPPORTED_CARDS}}": platform_cards(SUPPORTED),
-         "{{UNSUPPORTED_CARDS}}": platform_cards(UNSUPPORTED)})
+         "{{UNSUPPORTED_CARDS}}": platform_cards(UNSUPPORTED),
+         "{{CONTENT_TYPE_CARDS}}": content_type_cards()})
 
 
 @app.get("/privacy", response_class=HTMLResponse)
@@ -694,12 +1019,53 @@ async def api_info(req: InfoRequest, request: Request):
     if not info_limiter.allow(client_ip(request)):
         return JSONResponse({"error": "Too many lookups — please wait a minute."},
                             status_code=429)
+    started = time.monotonic()
     try:
         url, plat = validate_url(req.url)
+        was_cached = bool(_info_cache.get(url)
+                          and time.time() - _info_cache[url][0] < CACHE_TTL)
         info = await fetch_info(url, plat)
     except UrlError as e:
         return JSONResponse({"error": str(e)}, status_code=400)
-    return info
+    # Copy so per-request timing never mutates the cached entry.
+    return {**info, "cached": was_cached,
+            "elapsed_ms": int((time.monotonic() - started) * 1000)}
+
+
+@app.get("/api/image")
+async def api_image(url: str, image_id: str, request: Request):
+    """Download one image from /api/info as an attachment.
+
+    Only image URLs the extractor returned for this exact page link are
+    fetchable: the client sends the page link + image_id, never an image
+    URL, and the server looks the URL up in the (cached) extractor result.
+    """
+    if not image_limiter.allow(client_ip(request)):
+        return JSONResponse({"error": "Too many image downloads — please wait a few minutes."},
+                            status_code=429)
+    if not re.fullmatch(r"[a-f0-9]{16}", image_id or ""):
+        return JSONResponse({"error": "That image option is not valid. Fetch the link again."},
+                            status_code=400)
+    try:
+        page_url, plat = validate_url(url)
+        info = await fetch_info(page_url, plat)
+        image = next((i for i in info.get("images") or []
+                      if i["image_id"] == image_id), None)
+        if image is None:
+            return JSONResponse(
+                {"error": "That image option is no longer available. Fetch the link again."},
+                status_code=404)
+        body, content_type = await asyncio.to_thread(
+            fetch_image_bytes, image["preview_url"])
+    except UrlError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    ext = IMAGE_CONTENT_TYPES[content_type]
+    filename = sanitize_filename(
+        f"{info['title']} {image['label']}", ext)
+    return Response(
+        content=body, media_type=content_type,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"',
+                 "Cache-Control": "private, no-store"})
 
 
 @app.post("/api/download")
