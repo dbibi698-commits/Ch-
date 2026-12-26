@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>All Social Down – All Social Media Video Downloader MP4 MP3</title>
+<meta name="description" content="Paste a public YouTube, Instagram, Facebook, TikTok, X or other social video link, see every quality, and download MP4 with sound or MP3. Free, no sign-up.">
+<link rel="canonical" href="https://all-social-down.web.app/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="All Social Down – All Social Media Video Downloader MP4 MP3">
+<meta property="og:description" content="Paste a public YouTube, Instagram, Facebook, TikTok, X or other social video link, see every quality, and download MP4 with sound or MP3. Free, no sign-up.">
+<meta property="og:image" content="https://all-social-down.web.app/static/og.svg">
+<meta property="og:url" content="https://all-social-down.web.app/">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div class="aurora" aria-hidden="true"><span></span><span></span><span></span></div>
+<header class="topbar">
+  <a class="logo" href="/"><span class="logo-mark">⬇</span> All&nbsp;Social&nbsp;<em>Down</em></a>
+  <nav>
+    <a href="/supported">Supported</a><a href="/faq">FAQ</a><a href="/contact">Contact</a>
+    <a href="https://www.instagram.com/murshidsk598/" target="_blank" rel="noopener">Instagram</a>
+    <a href="https://www.youtube.com/channel/UCNENpBDC8znf0QaiBvVqj9g" target="_blank" rel="noopener">YouTube</a>
+  </nav>
+</header>
+<main>
+  <section class="hero">
+    <p class="eyebrow">Free · No sign-up · MP4 with sound + MP3</p>
+    <h1>One paste box.<br><span class="grad">Every social video.</span></h1>
+    <p class="sub">Paste a <strong>public</strong> video link from YouTube, Instagram, Facebook,
+      TikTok, X and 17 supported platforms. We detect the platform instantly,
+      show <strong>every quality</strong>, and merge video + sound into one MP4 — or extract MP3.</p>
+
+    <div class="paste-box" id="pasteBox">
+      <div class="platform-detect" id="platformDetect" aria-live="polite">
+        <span class="dot idle"></span><span id="platformName">Waiting for your link…</span>
+      </div>
+      <textarea id="urlInput" rows="2" spellcheck="false" autocomplete="off"
+        placeholder="Paste your video link here — e.g. https://www.youtube.com/watch?v=…"
+        aria-label="Video link"></textarea>
+      <div class="paste-actions">
+        <button class="btn ghost" id="pasteBtn" type="button">📋 Paste</button>
+        <button class="btn ghost" id="clearBtn" type="button">✕ Clear</button>
+        <button class="btn primary big" id="fetchBtn" type="button">Fetch qualities →</button>
+      </div>
+      <p class="notice">Only download content that is <strong>public, your own, or you have permission
+        to save</strong>. Private, login-only, paywalled or DRM content cannot — and will not — be fetched here.
+        We never ask for your password or cookies.</p>
+    </div>
+
+    <div class="chips" aria-label="Supported platforms"><span class="chip"><span class="dot" style="background:#ff0033"></span>YouTube</span><span class="chip"><span class="dot" style="background:#e1306c"></span>Instagram</span><span class="chip"><span class="dot" style="background:#1877f2"></span>Facebook</span><span class="chip"><span class="dot" style="background:#25f4ee"></span>TikTok</span><span class="chip"><span class="dot" style="background:#e7e9ea"></span>X (Twitter)</span><span class="chip"><span class="dot" style="background:#e60023"></span>Pinterest</span><span class="chip"><span class="dot" style="background:#ff4500"></span>Reddit</span><span class="chip"><span class="dot" style="background:#fffc00"></span>Snapchat</span><span class="chip"><span class="dot" style="background:#0a66c2"></span>LinkedIn</span><span class="chip"><span class="dot" style="background:#1ab7ea"></span>Vimeo</span><span class="chip"><span class="dot" style="background:#0a0a0a"></span>Dailymotion</span><span class="chip"><span class="dot" style="background:#9146ff"></span>Twitch</span><span class="chip"><span class="dot" style="background:#ff2d55"></span>Likee</span><span class="chip"><span class="dot" style="background:#ff5500"></span>SoundCloud</span><span class="chip"><span class="dot" style="background:#00a1d6"></span>Bilibili</span><span class="chip"><span class="dot" style="background:#0285ff"></span>Bluesky</span><span class="chip"><span class="dot" style="background:#36465d"></span>Tumblr</span></div>
+    <p class="caps">Free-server limits: up to <strong>45 minutes</strong> · up to <strong>500 MB</strong> ·
+      up to <strong>1080p</strong> · 1 download at a time. <a href="/supported">See honest platform status →</a></p>
+  </section>
+
+  <section id="result" class="result hidden" aria-live="polite"></section>
+
+  <aside class="ad-slot" aria-label="Advertisement">
+    <span class="ad-label">Advertisement</span>
+    <div class="ad-box">
+      <strong>All Social Down</strong>
+      <p>Free public-video downloader — MP4 with sound &amp; MP3.<br>
+      Follow <a href="https://www.youtube.com/channel/UCNENpBDC8znf0QaiBvVqj9g" target="_blank" rel="noopener">AIGALAXY on YouTube</a> ·
+      <a href="https://www.instagram.com/murshidsk598/" target="_blank" rel="noopener">@murshidsk598 on Instagram</a></p>
+    </div>
+  </aside>
+
+  <section class="steps">
+    <article><span>1</span><h3>Paste link</h3><p>Copy the share link of a public post and paste it above. Platform is detected instantly, right in your browser.</p></article>
+    <article><span>2</span><h3>Pick quality</h3><p>Thumbnail, title, duration and every available quality appear — the best compatible MP4 is labelled.</p></article>
+    <article><span>3</span><h3>Download</h3><p>Video and sound are merged into one MP4 (H.264 + AAC preferred), or grab the MP3. Files are deleted from our server right after.</p></article>
+  </section>
+
+  <section class="panel">
+    <h2>Honest by design</h2>
+    <p>17 of 24 listed platforms are supported for public posts.
+      Threads, WhatsApp, Moj, ShareChat, Josh, Roposo and Telegram have no reliable downloader yet,
+      so we say so instead of faking it. Some platforms also login-wall or bot-check free servers —
+      if that happens we show you the real reason. <a href="/supported">Full platform list →</a></p>
+  </section>
+</main>
+<footer>
+  <nav>
+    <a href="/supported">Supported</a><a href="/faq">FAQ</a><a href="/privacy">Privacy</a>
+    <a href="/terms">Terms</a><a href="/dmca">DMCA</a><a href="/contact">Contact</a>
+  </nav>
+  <p>All Social Down · <a href="mailto:dbibi698@gmail.com">dbibi698@gmail.com</a> ·
+     Instagram <a href="https://www.instagram.com/murshidsk598/" target="_blank" rel="noopener">@murshidsk598</a> ·
+     YouTube <a href="https://www.youtube.com/channel/UCNENpBDC8znf0QaiBvVqj9g" target="_blank" rel="noopener">AIGALAXY</a></p>
+  <p class="fine">Not affiliated with YouTube, Instagram, Facebook, TikTok or any listed platform.
+     Download only public, your own, or permissioned content.</p>
+</footer>
+<script src="/static/config.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>

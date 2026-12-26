@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://all-social-down.web.app/sitemap.xml

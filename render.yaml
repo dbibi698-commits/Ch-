@@ -1,0 +1,14 @@
+# Optional Render Blueprint. You can also create the service manually:
+# Render Dashboard -> New -> Web Service -> connect repo -> Runtime: Docker,
+# Root Directory: (folder containing this file), Plan: Free.
+services:
+  - type: web
+    name: all-social-down
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      # Set to the final public URL after first deploy, e.g.
+      # https://all-social-down.onrender.com  (used for canonical/OG/sitemap)
+      - key: PUBLIC_BASE_URL
+        sync: false
