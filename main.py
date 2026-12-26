@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""All Social Down Web App — public/permissioned social video downloader.
+"""All Social Media Downloader — public/permissioned social video downloader.
 
 FastAPI + yt-dlp + ffmpeg. No user cookies, no login bypass, no DRM bypass:
 only public or user-owned/permissioned content from an allowlist of major
@@ -38,7 +38,7 @@ BASE_DIR = Path(__file__).resolve().parent
 STATIC_DIR = BASE_DIR / "static"
 TEMPLATE_DIR = BASE_DIR / "templates"
 # Placeholder public site (Firebase). Update env once the site name is confirmed.
-PUBLIC_BASE_URL = os.environ.get("PUBLIC_BASE_URL", "https://all-social-down.web.app").rstrip("/")
+PUBLIC_BASE_URL = os.environ.get("PUBLIC_BASE_URL", "https://allsocialmediavideodownload.web.app").rstrip("/")
 
 # Free-tier caps (also stated on the site).
 MAX_DURATION_SEC = 45 * 60          # 45 minutes
@@ -766,7 +766,7 @@ async def job_sweeper():
 
 
 # ---------------------------------------------------------------- app
-app = FastAPI(title="All Social Down Web App", docs_url=None, redoc_url=None)
+app = FastAPI(title="All Social Media Downloader", docs_url=None, redoc_url=None)
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 # Frontend may live on Firebase (*.web.app / *.firebaseapp.com) while the API
@@ -776,7 +776,7 @@ app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 # Requests with no Origin header (Admin APK, curl) are unaffected by CORS and
 # may use the public endpoints; they are still rate-limited.
 ALLOWED_ORIGINS = [
-    "https://all-social-down.web.app",
+    "https://allsocialmediavideodownload.web.app",
     "https://allsocialdown.web.app",
     "https://social-down.web.app",
     "https://all-social-downloader.web.app",
@@ -866,7 +866,7 @@ async def home():
         for p in SUPPORTED)
     return render_page(
         "home.html",
-        "All Social Down – Photo, Video & Music Downloader MP4 MP3 Image",
+        "All Social Media Downloader – Photo, Video & Music Downloader MP4 MP3 Image",
         "Paste a public YouTube, Instagram, Facebook, TikTok, X or other social photo, "
         "video or music link, see every quality, and download MP4 with sound, MP3 or image. "
         "Free, no sign-up. Login-required/private stories cannot be downloaded here.",
@@ -877,7 +877,7 @@ async def home():
 async def supported():
     return render_page(
         "supported.html",
-        f"Supported Platforms ({len(SUPPORTED)} of {len(PLATFORMS)} listed) — All Social Down",
+        f"Supported Platforms ({len(SUPPORTED)} of {len(PLATFORMS)} listed) — All Social Media Downloader",
         "Honest platform list: which social sites work for public photo/video/music downloads "
         "here (including Facebook/Instagram Reel, Story and Photo status), and which "
         "(Threads, WhatsApp, Moj, ShareChat, Josh, Roposo, Telegram) do not yet.",
@@ -889,35 +889,35 @@ async def supported():
 
 @app.get("/privacy", response_class=HTMLResponse)
 async def privacy():
-    return render_page("privacy.html", "Privacy Policy — All Social Down",
-                       "What All Social Down collects (almost nothing), how downloads are processed and deleted.",
+    return render_page("privacy.html", "Privacy Policy — All Social Media Downloader",
+                       "What All Social Media Downloader collects (almost nothing), how downloads are processed and deleted.",
                        "/privacy")
 
 
 @app.get("/terms", response_class=HTMLResponse)
 async def terms():
-    return render_page("terms.html", "Terms of Use — All Social Down",
-                       "Terms for using All Social Down: public/permissioned content only, free limits, no DRM or login bypass.",
+    return render_page("terms.html", "Terms of Use — All Social Media Downloader",
+                       "Terms for using All Social Media Downloader: public/permissioned content only, free limits, no DRM or login bypass.",
                        "/terms")
 
 
 @app.get("/dmca", response_class=HTMLResponse)
 async def dmca():
-    return render_page("dmca.html", "DMCA / Copyright — All Social Down",
-                       "Copyright policy and takedown contact for All Social Down.",
+    return render_page("dmca.html", "DMCA / Copyright — All Social Media Downloader",
+                       "Copyright policy and takedown contact for All Social Media Downloader.",
                        "/dmca")
 
 
 @app.get("/contact", response_class=HTMLResponse)
 async def contact():
-    return render_page("contact.html", "Contact — All Social Down",
-                       "Contact All Social Down by email, Instagram or YouTube.",
+    return render_page("contact.html", "Contact — All Social Media Downloader",
+                       "Contact All Social Media Downloader by email, Instagram or YouTube.",
                        "/contact")
 
 
 @app.get("/faq", response_class=HTMLResponse)
 async def faq():
-    return render_page("faq.html", "FAQ — All Social Down",
+    return render_page("faq.html", "FAQ — All Social Media Downloader",
                        "Answers about qualities, MP4 with sound, MP3, limits, private videos and unsupported platforms.",
                        "/faq")
 

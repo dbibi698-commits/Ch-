@@ -1,4 +1,4 @@
-# All Social Down Web App
+# All Social Media Downloader
 
 Paste a **public** social photo/video/music link → platform + content type
 (Facebook/Instagram Reel, Story, Photo…) auto-detected instantly on paste →
@@ -88,14 +88,14 @@ firebase projects:create        # or: firebase use --add  (existing project)
 firebase deploy --only hosting  # uses firebase.json (public/, cleanUrls)
 ```
 Canonical/OG/sitemap/robots currently use the placeholder
-`https://all-social-down.web.app`. Once the real site name is confirmed,
+`https://allsocialmediavideodownload.web.app`. Once the real site name is confirmed,
 regenerate with it and redeploy:
 ```bash
 PUBLIC_BASE_URL=https://<confirmed-name>.web.app python3 build_public.py
 firebase deploy --only hosting
 ```
 Also set the same `PUBLIC_BASE_URL` on the Render backend.
-CORS is locked to `https://all-social-down.web.app` (plus the three other
+CORS is locked to `https://allsocialmediavideodownload.web.app` (plus the three other
 candidate site names until one is confirmed — then trim `ALLOWED_ORIGINS` in
 `main.py`). No-Origin requests (Admin APK) may use the public endpoints.
 Same-origin remains the

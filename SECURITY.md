@@ -4,7 +4,7 @@
 - **No secret/API key/token in frontend HTML/CSS/JS.** The only frontend
   config is `static/config.js` with the public backend API base URL.
   Secrets live only in Render environment variables (e.g. `ADMIN_TOKEN`).
-- **CORS locked** to `https://all-social-down.web.app` plus the three other
+- **CORS locked** to `https://allsocialmediavideodownload.web.app` plus the three other
   candidate site names (`allsocialdown`, `social-down`,
   `all-social-downloader` `.web.app`) until the Firebase name is confirmed —
   then trim `ALLOWED_ORIGINS` in `main.py` to the real origin only.
@@ -37,7 +37,7 @@
 - Frontend secret scan (`grep -riE 'api[_-]?key|secret|token|password'`
   over `public/ static/ templates/`): only the word “password” in user-facing
   copy (“never ask for your password”); no keys/tokens. 0 `*.map` files.
-- CORS preflight: `all-social-down.web.app` + candidate → allowed;
+- CORS preflight: `allsocialmediavideodownload.web.app` + candidate → allowed;
   `random-site.web.app`, `*.onrender.com`, `evil.example.com` → no
   `Access-Control-Allow-Origin` (denied). No-Origin `GET /api/platforms` → 200.
 - `GET /api/admin/status`: no token → 401, wrong token → 401, correct

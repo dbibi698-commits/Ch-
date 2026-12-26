@@ -3,7 +3,7 @@
 
 The same templates/static the FastAPI backend serves are rendered to plain
 HTML files (clean URLs: /supported -> supported.html). Canonical/OG/sitemap
-use PUBLIC_BASE_URL (default placeholder https://all-social-down.web.app —
+use PUBLIC_BASE_URL (default placeholder https://allsocialmediavideodownload.web.app —
 update once the Firebase site name is confirmed).
 
 After generating, set the backend URL in public/static/config.js:
@@ -16,7 +16,7 @@ import os
 import shutil
 from pathlib import Path
 
-os.environ.setdefault("PUBLIC_BASE_URL", "https://all-social-down.web.app")
+os.environ.setdefault("PUBLIC_BASE_URL", "https://allsocialmediavideodownload.web.app")
 
 import main  # noqa: E402  (single source of truth: platforms, page rendering)
 
